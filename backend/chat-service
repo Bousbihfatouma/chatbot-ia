@@ -1,0 +1,38 @@
+// src/chat/chat.gateway.ts (WebSocket)
+import { WebSocketGateway, WebSocketServer, SubscribeMessage, OnGatewayConnection } from '@nestjs/websockets';
+import { Server, Socket } from 'socket.io';
+
+@WebSocketGateway({
+  cors: {
+    origin: '*',
+  },
+  namespace: 'chat',
+})
+export class ChatGateway implements OnGatewayConnection {
+  @WebSocketServer()
+  server: Server;
+
+  handleConnection(client: Socket) {
+    console.log(`Client connected: ${client.id}`);
+  }
+
+  @SubscribeMessage('sendMessage')
+  async handleMessage(client: Socket, payload: any) {
+    const message = {
+      id: Date.now().toString(),
+      content: payload.content,
+      senderId: payload.senderId,
+      receiverId: payload.receiverId,
+      timestamp: new Date(),
+      type: 'text',
+    };
+
+    // Diffusion au destinataire
+    this.server.to(payload.receiverId).emit('newMessage', message);
+    
+    // Sauvegarde en base
+    await this.chatService.saveMessage(message);
+    
+    return { event: 'messageSent', data: message };
+  }
+}

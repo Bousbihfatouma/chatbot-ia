@@ -1,0 +1,79 @@
+// src/ai/ai.service.ts
+import { Injectable } from '@nestjs/common';
+import { Configuration, OpenAIApi } from 'openai';
+import { GrokService } from './grok.service';
+
+@Injectable()
+export class AIService {
+  private openai: OpenAIApi;
+
+  constructor(private readonly grokService: GrokService) {
+    const configuration = new Configuration({
+      apiKey: process.env.OPENAI_API_KEY,
+    });
+    this.openai = new OpenAIApi(configuration);
+  }
+
+  async generateResponse(
+    prompt: string,
+    context: any[],
+    provider: 'openai' | 'grok' = 'openai'
+  ): Promise<string> {
+    try {
+      if (provider === 'openai') {
+        return await this.generateOpenAIResponse(prompt, context);
+      } else {
+        return await this.grokService.generateResponse(prompt, context);
+      }
+    } catch (error) {
+      console.error('AI Service Error:', error);
+      throw new Error('Failed to generate AI response');
+    }
+  }
+
+  private async generateOpenAIResponse(
+    prompt: string,
+    context: any[]
+  ): Promise<string> {
+    const messages = [
+      {
+        role: 'system',
+        content: 'You are a helpful chat assistant. Be concise and friendly.',
+      },
+      ...context.map(msg => ({
+        role: msg.senderId === 'ai' ? 'assistant' : 'user',
+        content: msg.content,
+      })),
+      { role: 'user', content: prompt },
+    ];
+
+    const response = await this.openai.createChatCompletion({
+      model: 'gpt-3.5-turbo',
+      messages,
+      max_tokens: 150,
+      temperature: 0.7,
+    });
+
+    return response.data.choices[0].message.content;
+  }
+
+  async analyzeSentiment(text: string): Promise<{
+    sentiment: 'positive' | 'negative' | 'neutral';
+    score: number;
+  }> {
+    const prompt = `Analyze sentiment of: "${text}". Respond with JSON: {sentiment: "positive|negative|neutral", score: 0-1}`;
+    
+    const response = await this.generateOpenAIResponse(prompt, []);
+    return JSON.parse(response);
+  }
+
+  async summarizeConversation(messages: any[]): Promise<string> {
+    const conversation = messages
+      .map(m => `${m.sender}: ${m.content}`)
+      .join('\n');
+    
+    const prompt = `Summarize this conversation in 3 bullet points:\n${conversation}`;
+    
+    return await this.generateOpenAIResponse(prompt, []);
+  }
+}
